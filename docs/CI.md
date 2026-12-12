@@ -29,7 +29,7 @@ The job:
   pmbootstrap 3.13 fails with "could not find remote name" for any other URL. The
   submodule uses that URL and the job also sets it explicitly.
 - The work folder must exist **and** contain `version` with the current
-  `pmb.config.work_version` (currently `8`), otherwise pmbootstrap refuses to start.
+  `pmb.config.work_version` (currently `9`), otherwise pmbootstrap refuses to start.
 - The runner has passwordless sudo, so pmbootstrap can create chroots.
 
 ## Fast module build
