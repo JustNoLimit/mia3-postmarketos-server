@@ -105,6 +105,18 @@ available. 100–140 remain DFS/passive, which is fine for a client.
 After a reboot test the phone associated on channel 100 at 80 MHz, 433 Mbit/s, -42 dBm,
 with the `ath-regd-fix` service active.
 
+## Pitfalls (2026-12-12)
+
+- **Do not set `options cfg80211 ieee80211_regdom=GR`** in `/etc/modprobe.d/`. With it,
+  the phy reports `country GR` after the patched `ath` loads, but channels 100–144 stay
+  `(disabled)`. Without it the same module enables them as `no IR, radar detection`
+  (passive, fine for a client) and the channel-112 AP shows up in scans.
+- Reloading `ath10k_snoc` several times in one boot can wedge the WLAN firmware (it runs
+  on the modem): TX fails with `-108`, and the next load logs
+  `host capability request rejected: 90` and creates no `wlan0`. Only a reboot recovers.
+  Load the patched module once per boot (initramfs or `ath-regd-fix` before
+  NetworkManager), not repeatedly by hand.
+
 ## Maintenance
 
 - Kernel bumps overwrite `/lib/modules/<ver>/.../ath.ko.zst`; reinstall the patched

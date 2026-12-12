@@ -106,6 +106,8 @@ jobs:
           mkdir -p "$HOME/.config" "$HOME/.local/var/pmbootstrap/chroots" \
                    "$HOME/.local/var/pmbootstrap/packages" "$HOME/.local/var/pmbootstrap/cache_git"
           printf '8\n' > "$HOME/.local/var/pmbootstrap/version"
+          # pmbootstrap (Nura) only accepts its own pmaports remote URL
+          git -C pmaports remote set-url origin https://gitlab.nura.eco/nura/pmaports.git
           sed -e "s|__APORTS__|$GITHUB_WORKSPACE/pmaports|" \
               -e "s|__WORK__|$HOME/.local/var/pmbootstrap|" \
               -e "s|__JOBS__|$(nproc)|" \

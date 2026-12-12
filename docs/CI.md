@@ -25,9 +25,9 @@ The job:
 
 ## pmbootstrap quirks encoded in CI
 
-- The aports repository must expose the **canonical** postmarketOS remote URL
-  (`https://gitlab.postmarketos.org/postMarketOS/pmaports.git`); a plain Nura URL makes
-  pmbootstrap fail with "could not find remote name".
+- The pmaports remote must be the Nura URL (`https://gitlab.nura.eco/nura/pmaports.git`);
+  pmbootstrap 3.13 fails with "could not find remote name" for any other URL. The
+  submodule uses that URL and the job also sets it explicitly.
 - The work folder must exist **and** contain `version` with the current
   `pmb.config.work_version` (currently `8`), otherwise pmbootstrap refuses to start.
 - The runner has passwordless sudo, so pmbootstrap can create chroots.
