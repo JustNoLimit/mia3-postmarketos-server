@@ -3,7 +3,7 @@ maintainer="Barnabas Czeman <barnabas.czeman@postmarketos.org>"
 _flavor="nura-qcom-sm61x5"
 pkgname=linux-$_flavor
 pkgver=7.2.3
-pkgrel=6
+pkgrel=7
 pkgdesc="Close to mainline linux kernel for Qualcomm Snapdragon SM61x5"
 arch="aarch64"
 _carch="arm64"
@@ -82,5 +82,5 @@ sha512sums="
 64dcacd8c56962527c5d6f0076b91cd2a20928afbb13b9b7b87f5a7a9561b289140db2f4131ad7dc6e20ecae3c976639298361b2a68c1c8f0860f22ba9ed669d  0004-ath-force-gr-regdomain.patch
 dd8d1bcd7de4f61e37f1b9f1541999a9c06ef61f59f30d487a9d8a68aebf00ceaf9d2d92ebdb9f2a66ae1f6102c43af423d1d635d4b2c879778f13874427e097  0005-arm64-dts-qcom-sm6125-add-ipa.patch
 a45178e2825c6b7ba5c242d7596f7db1b349b6f7cfb224987c32f269db2b09c41ec54d35ea2e40e7087d3cf02a5cb8bcd0a9c765dc00b44a1d98ce10184d6910  0006-net-ipa-add-sm6125-support.patch
-c84672dd702acf5cdad7ed57ffa6aaeb4d0cc3c71d1ef4c9f5a1a2450e0f3d085f331c4489ec345c63a89f753c882ce42ba0d661928cd2d4c393f1144286d2b1  config-nura-qcom-sm61x5.aarch64
+1dce9f109f815a396a544bb68843020ef6d22c9100069666196c396a3f095c873c1ae1386cb2132d0ecb09816bc293116cb0d86fcb0a1bbf0789c1344b7e9290  config-nura-qcom-sm61x5.aarch64
 "
