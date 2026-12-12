@@ -117,6 +117,23 @@ with the `ath-regd-fix` service active.
   Load the patched module once per boot (initramfs or `ath-regd-fix` before
   NetworkManager), not repeatedly by hand.
 
+## Verified with the r7 kernel package (2026-12-13)
+
+With the kernel package (patch 0004 built in, so the initramfs `ath.ko` is patched)
+installed and no `cfg80211` modprobe option, the phy comes up as GR at boot with no
+module reload and no `ath-regd-fix` service:
+
+```
+ath: EEPROM regdomain: 0x812c
+ath: Country alpha2 being used: GR
+5560.0 MHz [112] (26.0 dBm) (no IR, radar detection)
+```
+
+NetworkManager profile on the 5 GHz SSID (same static address as the 2.4 GHz profile,
+`connection.autoconnect-priority 10`, 2.4 GHz kept at 0 as fallback,
+`wifi.powersave 2`): associated on channel 112, 80 MHz, VHT-MCS 9, 433 Mbit/s,
+-34 dBm; 60 s ping from the LAN: 0 % loss, 5 ms average.
+
 ## Maintenance
 
 - Kernel bumps overwrite `/lib/modules/<ver>/.../ath.ko.zst`; reinstall the patched
