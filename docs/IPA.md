@@ -1,6 +1,6 @@
 # Mobile data (IPA) bring-up on SM6125
 
-Status: **in progress, not working yet**. The modem control plane works (see
+Status: **in progress**: the custom kernel now boots (see below); IPA itself is not tested yet. The modem control plane works (see
 [MODEM.md](MODEM.md)); mobile data needs the IPA data path, which the mainline SM6125
 device tree does not describe. This document records everything learned so far.
 
@@ -110,39 +110,36 @@ sudo fastboot reboot
 Manual step: force power off (hold power ~15-20 s), then Volume-Down + Power for fastboot.
 A failed boot makes the bootloader fall back to slot a; `fastboot --set-active=b` fixes it.
 
-## Boot failures observed (unresolved)
+## Boot failures: root cause (solved 2026-12-12)
 
-Every boot.img built with **our kernel** fails to boot; the original install image boots.
+Every boot.img with a self-built kernel showed a black screen and never enumerated on
+USB, while the stock image booted. Packing was ruled out (the repack tool reproduces the
+stock boot.img byte for byte, including the header SHA-1 id), and so was the toolchain (a
+pmbootstrap/Alpine clang 23 build failed the same way).
 
-| Test | kernel | DTB | initramfs | result |
-|---|---|---|---|---|
-| full (mkinitfs) | ours | ours (IPA) | rebuilt | no boot |
-| kernel-only (mkinitfs) | ours | original | rebuilt | no boot |
-| test2 (hand-packed) | ours | original | **original** | no boot |
-| install image | original | original | original | boots |
+Cause: `CONFIG_DEBUG_INFO_BTF_MODULES=y` with `CONFIG_MODULE_ALLOW_BTF_MISMATCH` unset.
+Every build produces a different vmlinux BTF, so the kernel **rejects every module from
+another build** (`failed to validate module [x] BTF: -22`). The stock initramfs and rootfs
+carry the stock build's modules, and both USB networking (`libcomposite`, `u_ether`,
+`usb_f_ncm`) and the display (`msm`, panel) are modules. The kernel was running, but with
+no USB gadget and no display it looked dead. The ABL source agrees: a rejected image
+drops to fastboot; a black screen means ABL had already jumped into the kernel.
 
-So the DTB/IPA node and the rebuilt initramfs are ruled out; the kernel Image itself is
-the suspect. Verified: `Image.gz` is valid gzip, decompresses to a valid ARM64 Image
-(`ARMd` magic), header (text_offset/image_size/flags) identical to the original, boot image
-layout matches (DTB appended at kernel end).
+Fix: `CONFIG_MODULE_ALLOW_BTF_MISMATCH=y` (kernel package r7). Such modules now load
+with `Kernel module BTF mismatch detected`. Verified: r7 built with pmbootstrap, packed
+with the stock DTB and stock initramfs, boots; Wi-Fi, USB, Docker services and the
+modem (ModemManager) all come up.
 
-Current hypothesis under test: **vmlinux BTF built by Ubuntu's pahole breaks boot**
-(same incompatibility that made the module BTF invalid). Build 4 disables
-`CONFIG_DEBUG_INFO_BTF`. If that still fails, the next suspects are the toolchain
-(clang 21 vs the original Alpine clang 23 — clang 22 is available in Ubuntu) and a
-possible stale incremental build tree.
-
-No pstore/ramoops log is available (`/sys/fs/pstore` empty), so the failure is only
-observable as "device never enumerates on USB".
+Debug aid: replacing `quiet splash` in the header cmdline with
+`console=tty0 loglevel=7 fbcon=nodefer ignore_loglevel` prints the kernel log on the
+panel. `fastboot getvar slot-retry-count:b` decreases by one per attempted boot.
 
 ## Next steps
 
-1. Finish the BTF-disabled build, pack `Image.gz + original DTB + original initramfs`
-   (or flash via mkinitfs) and test; if it boots, re-enable the IPA DTB and `modprobe ipa`.
-2. If it still fails: clean rebuild (`make clean`), then try clang 22 or GCC
-   (`CROSS_COMPILE=aarch64-linux-gnu-`).
-3. Once the kernel boots: `modprobe ipa`, check `dmesg` for "IPA driver initialized",
-   expect `rmnet_ipa0`/`rmnet*` netdevs, then remove the dummy `wwan0` workaround and let
-   ModemManager use the real net port for data.
+1. Install the r7 package on the phone (`apk add` + `mkinitfs`) so kernel, initramfs and
+   rootfs modules come from the same build, then write `/boot/boot.img` to `boot_b`.
+2. Boot with the IPA DTB (patch 0005), `modprobe ipa`, check `dmesg` for
+   "IPA driver initialized" and expect `rmnet*` netdevs.
+3. Then remove the dummy `wwan0` workaround and let ModemManager use the real net port.
 4. Polish for upstream: 3-entry reg variant or binding change, `qcom,gsi-loader`,
    interconnect description, and DTS patch cleanup.
