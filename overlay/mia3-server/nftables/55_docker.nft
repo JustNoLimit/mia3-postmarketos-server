@@ -1,0 +1,6 @@
+table inet filter {
+	chain forward {
+		iifname "br-*" accept comment "docker bridge forwarding"
+		iifname "docker0" accept comment "docker default bridge forwarding"
+	}
+}

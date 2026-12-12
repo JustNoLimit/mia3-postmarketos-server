@@ -1,0 +1,26 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Mi A3 Nura fork <noreply@localhost>
+Subject: [PATCH] ath: force GR/ETSI regulatory domain for Mi A3 WCN3990
+
+The WCN3990 firmware on the Xiaomi Mi A3 reports EEPROM regdomain 0x809c
+(country CN), which disables 5 GHz channels 100-140. Override it to 0x812c
+(country GR, ETSI) so the full 5 GHz band is usable.
+
+This is device-specific and intentionally narrow: only the exact CN value
+reported by this firmware is rewritten.
+---
+diff --git a/drivers/net/wireless/ath/regd.c b/drivers/net/wireless/ath/regd.c
+index f15e7bd69..e7499e6e2 100644
+--- a/drivers/net/wireless/ath/regd.c
++++ b/drivers/net/wireless/ath/regd.c
+@@ -690,6 +690,10 @@ static int __ath_regd_init(struct ath_regulatory *reg)
+ 
+ 	ath_regd_sanitize(reg);
+ 
++	/* Mi A3 (WCN3990): firmware reports CN; force GR/ETSI for full 5 GHz */
++	if (reg->current_rd == 0x809c)
++		reg->current_rd = 0x812c;
++
+ 	printk(KERN_DEBUG "ath: EEPROM regdomain: 0x%0x\n", reg->current_rd);
+ 
+ 	if (!ath_regd_is_eeprom_valid(reg)) {

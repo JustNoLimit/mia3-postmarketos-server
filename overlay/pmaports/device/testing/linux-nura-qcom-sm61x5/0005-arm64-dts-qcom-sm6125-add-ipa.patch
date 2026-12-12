@@ -1,0 +1,70 @@
+--- a/arch/arm64/boot/dts/qcom/sm6125.dtsi	2026-12-12 21:12:24.194378215 +0200
++++ b/arch/arm64/boot/dts/qcom/sm6125.dtsi	2026-12-12 18:12:54.460359417 +0200
+@@ -402,6 +402,17 @@
+ 			interrupt-controller;
+ 			#interrupt-cells = <2>;
+ 		};
++
++		smp2p_ipa_1_out: ipa-out {
++			qcom,entry-name = "ipa";
++			#qcom,smem-state-cells = <1>;
++		};
++
++		smp2p_ipa_1_in: ipa-in {
++			qcom,entry-name = "ipa";
++			interrupt-controller;
++			#interrupt-cells = <2>;
++		};
+ 	};
+ 
+ 	smp2p-cdsp {
+@@ -1737,6 +1748,36 @@
+ 			#iommu-cells = <2>;
+ 		};
+ 
++		ipa: ipa@1e00000 {
++			compatible = "qcom,sm6125-ipa";
++
++			iommus = <&apps_smmu 0x1520 0x0>,
++				 <&apps_smmu 0x1522 0x0>;
++			reg = <0x0 0x01e00000 0x0 0x34000>,
++			      <0x0 0x01e04000 0x0 0x2c000>;
++			reg-names = "ipa-reg", "gsi";
++
++			interrupts-extended = <&intc GIC_SPI 311 IRQ_TYPE_EDGE_RISING>,
++					      <&intc GIC_SPI 432 IRQ_TYPE_LEVEL_HIGH>,
++					      <&smp2p_ipa_1_in 0 IRQ_TYPE_EDGE_RISING>,
++					      <&smp2p_ipa_1_in 1 IRQ_TYPE_EDGE_RISING>;
++			interrupt-names = "ipa", "gsi",
++					  "ipa-clock-query", "ipa-setup-ready";
++
++			clocks = <&rpmcc RPM_SMD_IPA_CLK>;
++			clock-names = "core";
++
++			qcom,smem-states = <&smp2p_ipa_1_out 0>,
++					   <&smp2p_ipa_1_out 1>;
++			qcom,smem-state-names = "ipa-clock-enabled-valid",
++						"ipa-clock-enabled";
++
++			memory-region = <&ipa_fw_mem>;
++			firmware-name = "qcom/sm6125/xiaomi/laurel/mlipay.mdt";
++
++			status = "disabled";
++		};
++
+ 		remoteproc_mpss: remoteproc@6080000 {
+ 			compatible = "qcom,sm6115-mpss-pas";
+ 			reg = <0x0 0x06080000 0x0 0x10000>;
+--- a/arch/arm64/boot/dts/qcom/sm6125-xiaomi-laurel-sprout.dts	2026-12-12 21:12:24.195010997 +0200
++++ b/arch/arm64/boot/dts/qcom/sm6125-xiaomi-laurel-sprout.dts	2026-12-12 18:12:54.460501016 +0200
+@@ -673,6 +673,10 @@
+ 	status = "okay";
+ };
+ 
++&ipa {
++	status = "okay";
++};
++
+ &remoteproc_cdsp {
+ 	status = "okay";
+ };

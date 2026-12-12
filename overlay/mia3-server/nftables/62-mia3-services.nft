@@ -1,0 +1,22 @@
+table inet filter {
+	chain input {
+		iifname "wlan*" tcp dport { 53, 80 } accept comment "AdGuard DNS/admin"
+		iifname "wlan*" udp dport 53 accept comment "AdGuard DNS"
+		iifname "wlan*" udp dport 51820 accept comment "WireGuard"
+		iifname "wlan*" tcp dport 21115-21119 accept comment "RustDesk"
+		iifname "wlan*" udp dport 21116 accept comment "RustDesk"
+
+		iifname "eth*" tcp dport { 53, 80 } accept comment "AdGuard DNS/admin"
+		iifname "eth*" udp dport 53 accept comment "AdGuard DNS"
+		iifname "eth*" udp dport 51820 accept comment "WireGuard"
+		iifname "eth*" tcp dport 21115-21119 accept comment "RustDesk"
+		iifname "eth*" udp dport 21116 accept comment "RustDesk"
+
+		iifname "wg0" accept comment "WireGuard VPN (trusted peers)"
+	}
+
+	chain forward {
+		iifname "wg0" accept comment "WireGuard tunnel"
+		oifname "wg0" accept comment "WireGuard tunnel"
+	}
+}

@@ -1,0 +1,29 @@
+# Secrets and local artifacts
+.env
+.env.*
+CREDENTIALS.txt
+*.key
+*.pem
+id_ed25519*
+
+# Firmware and device dumps (scripts under vendor/ are fine)
+/firmware/
+*.mbn
+*.elf
+*.bin
+*.img
+*.tar.gz
+*.tar.xz
+
+# Build output
+out/
+build/*/out/
+.cache/
+node_modules/
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/

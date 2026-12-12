@@ -1,0 +1,3 @@
+[submodule "pmaports"]
+	path = pmaports
+	url = https://gitlab.postmarketos.org/postMarketOS/pmaports.git

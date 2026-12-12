@@ -1,0 +1,13 @@
+[Unit]
+Description=Mi A3 modem bring-up (SIM slot 2 + ModemManager net port)
+After=rmtfs.service
+Before=ModemManager.service
+Wants=rmtfs.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/mia3-modem-init.sh
+
+[Install]
+WantedBy=multi-user.target

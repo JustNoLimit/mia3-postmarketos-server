@@ -1,0 +1,56 @@
+services:
+  adguardhome:
+    image: adguard/adguardhome:latest
+    container_name: adguardhome
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+    restart: unless-stopped
+    volumes:
+      - /opt/adguard/conf:/opt/adguardhome/conf
+      - /opt/adguard/work:/opt/adguardhome/work
+    command:
+      - --no-check-update
+      - -c
+      - /opt/adguardhome/conf/AdGuardHome.yaml
+      - -w
+      - /opt/adguardhome/work
+
+  wg-easy:
+    image: lscr.io/linuxserver/wireguard:latest
+    container_name: wg-easy
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
+      - SYS_MODULE
+    restart: unless-stopped
+    environment:
+      - TZ=Europe/Athens
+      - PUID=1000
+      - PGID=1000
+      - SERVERURL=your-host.ddns.net
+      - SERVERPORT=51820
+      - PEERDNS=192.168.1.10
+      - INTERNAL_SUBNET=10.8.0.0/24
+      - ALLOWEDIPS=0.0.0.0/0
+      - LOG_CONFS=true
+    volumes:
+      - /opt/wireguard:/config
+
+  rustdesk-hbbs:
+    image: rustdesk/rustdesk-server:latest
+    container_name: rustdesk-hbbs
+    command: hbbs
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - /opt/rustdesk/data:/root
+
+  rustdesk-hbbr:
+    image: rustdesk/rustdesk-server:latest
+    container_name: rustdesk-hbbr
+    command: hbbr
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - /opt/rustdesk/data:/root

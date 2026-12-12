@@ -1,0 +1,4 @@
+# ModemManager needs a net port next to the QMI port, but the mainline SM6125 DT has no
+# WWAN netdev. Tag the dummy wwan0 as part of the qcom-soc device so MM accepts the modem.
+# ID_MM_DEVICE_PROCESS is required because MM forbids virtual devices.
+ACTION=="add|change", SUBSYSTEM=="net", KERNEL=="wwan0", ENV{ID_MM_PHYSDEV_UID}="qcom-soc", ENV{ID_MM_DEVICE_PROCESS}="1", ENV{ID_MM_CANDIDATE}="1", ENV{ID_MM_PORT_TYPE_NET}="1"

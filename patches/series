@@ -1,0 +1,6 @@
+0001-arm64-dts-qcom-sm6125-add-wcn3990-wifi.patch
+0002-arm64-dts-qcom-sm6125-enable-cdsp.patch
+0003-arm64-dts-qcom-sm6125-enable-mpss-for-wifi.patch
+0004-ath-force-gr-regdomain.patch
+0005-arm64-dts-qcom-sm6125-add-ipa.patch
+0006-net-ipa-add-sm6125-support.patch

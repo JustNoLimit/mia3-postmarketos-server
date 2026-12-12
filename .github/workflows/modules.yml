@@ -1,0 +1,57 @@
+name: modules
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "vendor/philipplinux/battery/**"
+      - "patches/**"
+      - "overlay/pmaports/device/testing/linux-nura-qcom-sm61x5/config-nura-qcom-sm61x5.aarch64"
+      - ".github/workflows/modules.yml"
+
+jobs:
+  mia3-qg:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld llvm make bc bison flex libssl-dev libelf-dev zstd pahole
+
+      - name: Fetch kernel and apply patches
+        run: |
+          git clone --depth 1 --branch v7.2.3-r0 https://codeberg.org/sm61x5-mainline/linux.git /tmp/linux
+          cp overlay/pmaports/device/testing/linux-nura-qcom-sm61x5/config-nura-qcom-sm61x5.aarch64 /tmp/linux/.config
+          while IFS= read -r p; do
+            [ -n "$p" ] || continue
+            patch -p1 --forward --fuzz=3 -d /tmp/linux -i "$GITHUB_WORKSPACE/patches/$p"
+          done < patches/series
+          # a dirty git tree makes scripts/setlocalversion append "+" to vermagic
+          git -C /tmp/linux add -A
+          git -C /tmp/linux -c user.name=ci -c user.email=ci@localhost commit -m "apply device patches"
+
+      - name: Prepare kernel build tree
+        run: |
+          cd /tmp/linux
+          make ARCH=arm64 LLVM=1 LOCALVERSION= olddefconfig
+          make ARCH=arm64 LLVM=1 LOCALVERSION= modules_prepare -j"$(nproc)"
+
+      - name: Build mia3_qg.ko
+        run: |
+          make -C /tmp/linux ARCH=arm64 LLVM=1 LOCALVERSION= \
+            M="$GITHUB_WORKSPACE/vendor/philipplinux/battery" \
+            KBUILD_MODPOST_WARN=1 modules -j"$(nproc)"
+          ls -l "$GITHUB_WORKSPACE/vendor/philipplinux/battery/mia3_qg.ko"
+          modinfo "$GITHUB_WORKSPACE/vendor/philipplinux/battery/mia3_qg.ko" | grep -E 'vermagic|filename'
+
+      - name: Upload mia3_qg.ko
+        uses: actions/upload-artifact@v4
+        with:
+          name: mia3-qg-module
+          path: vendor/philipplinux/battery/mia3_qg.ko
+          if-no-files-found: error
+          retention-days: 14
