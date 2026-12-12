@@ -9,10 +9,9 @@ They should be rebased on every kernel bump and eventually sent upstream where g
 2. **CDSP** — compute DSP remoteproc node and firmware path.
 3. **MPSS** — modem remoteproc node and firmware path.
 4. **ath regdomain** — force the GR regdomain (5 GHz; see 5GHZ.md).
-5. **IPA** — `ipa@1e00000` (IPAv4.2) + `ipa` SMP2P entries in the DTS; mobile data.
-6. **IPA driver** — `qcom,sm6125-ipa` compatible (IPA v4.2 data) and optional
-   interconnects. See [docs/IPA.md](../docs/IPA.md); the kernel image built with these
-   patches has not booted yet, so 0005/0006 are **work in progress**.
+5. **IPA**: `ipa@5840000` (IPA v4.2, falls back to `qcom,sc7180-ipa`, so no driver
+   patch), `ipa` SMP2P entries and the IMEM modem-tables slice. See
+   [docs/IPA.md](../docs/IPA.md). **Work in progress**, not tested on hardware yet.
 
 ## `k7.dtb` is not a source file
 
@@ -64,10 +63,11 @@ series
 0002-arm64-dts-qcom-sm6125-enable-cdsp.patch
 0003-arm64-dts-qcom-sm6125-enable-mpss-for-wifi.patch
 0004-ath-force-gr-regdomain.patch
+0005-arm64-dts-qcom-sm6125-add-ipa.patch
 ```
 
 `0001`–`0003` are vendored unmodified from `philipplinux/mia3-postmarketos` commit
-`d8ccf17` (`pmaports/linux-nura-qcom-sm61x5/`). `0004` is original to this fork.
+`d8ccf17` (`pmaports/linux-nura-qcom-sm61x5/`). `0004` and `0005` are original to this fork.
 
 ## Applying
 

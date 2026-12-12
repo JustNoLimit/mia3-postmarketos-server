@@ -1,6 +1,6 @@
 # Mobile data (IPA) bring-up on SM6125
 
-Status: **in progress**: the custom kernel now boots (see below); IPA itself is not tested yet. The modem control plane works (see
+Status: **in progress**: the custom kernel boots (r7, see below); the corrected IPA node (r8) is not tested yet. The modem control plane works (see
 [MODEM.md](MODEM.md)); mobile data needs the IPA data path, which the mainline SM6125
 device tree does not describe. This document records everything learned so far.
 
@@ -10,51 +10,46 @@ The modem is attached and MM has the APN (`gint.b-online.gr`), but there is no r
 netdev: `wwan0` is a dummy used only to satisfy ModemManager. On QRTR the modem exposes an
 **`IPA control service`** (service 49, node 0), i.e. the firmware is IPA-based.
 
-Downstream (LineageOS `android_kernel_xiaomi_sm6125`, branch `lineage-18.1`) proves it:
-`arch/arm64/boot/dts/qcom/sm6150.dtsi` has
+The values below come from the **stock LineageOS live device tree** of this phone
+(`/proc/device-tree/soc/qcom,ipa@5800000`), not from the `sm6150.dtsi` in the downstream
+kernel source. That file describes SM6150 (`0x1e00000`, IRQ 311/432, SIDs 0x1520) and
+is wrong for SM6125/trinket; the first 0005/0006 patches used it by mistake.
 
-```
-ipa_hw: qcom,ipa@1e00000 {
-    compatible = "qcom,ipa";
-    reg = <0x1e00000 0x34000>, <0x1e04000 0x2c000>;   /* ipa-base, gsi-base */
-    interrupts = <0 311 0>, <0 432 0>;                /* ipa-irq, gsi-irq */
-    qcom,ipa-hw-ver = <16>;                           /* IPAv4.2 */
-    ...
-};
-```
+| Stock (trinket) | Value |
+|---|---|
+| `reg` (ipa-base, gsi-base) | `0x5800000 0x34000`, `0x5804000 0x2c000` |
+| interrupts | GIC SPI 257 (ipa), 259 (gsi) |
+| `qcom,ipa-hw-ver` | `0x10` = IPA v4.2, `qcom,ee = 0` |
+| clock | `rpmcc` IPA clock |
+| SMMU SIDs | AP `0xe0` (+ `additional-mapping 0xc123000 0x2000`), WLAN `0xe1`, uC `0xe2` |
+| firmware | `qcom,ipa_fws`: `pil-tz-generic`, PAS id 15, `ipa_fws`, region `0x57500000` (64K) |
+| GSI region | `0x57510000` (0x5000) |
 
-and SMMU streams `apps_smmu 0x1520` (AP), `0x1521` (WLAN), `0x1522` (UC).
+Mainline QCM2290 (`agatti.dtsi`) uses the **same IPA block** (v4.2, `0x5840000`, SPI
+257/259, RPM IPA clock), so patch 0005 follows its node layout.
 
-The sm61x5-mainline kernel already ships the IPA driver with
-`drivers/net/ipa/data/ipa_data-v4.2.c`, so only the DT node + a compatible are missing.
-
-## Pieces that already exist
+## Pieces
 
 | Piece | Where | Notes |
 |---|---|---|
-| IPA v4.2 driver | `drivers/net/ipa/data/ipa_data-v4.2.c` | same data as SC7180 |
-| IPA clock | `clk-smd-rpm.c` `RPM_SMD_IPA_CLK` | SM6125 is in `sm6125_clks[]` |
-| IPA firmware | `mlipay.mdt` + `.b00..b07` | in `~/mia3-backup/firmware_mnt.tar` (stock firmware_mnt); installed to `/lib/firmware/qcom/sm6125/xiaomi/laurel/` |
-| IPA memory | `sm6125.dtsi` `ipa_fw_mem` @0x57100000 (64K), `ipa_gsi_mem` @0x57110000 (20K) | matches downstream trinket |
-| SMP2P modem node | added by patch 0003 (`smp2p-mpss`, smem 435/428, GIC_SPI 70, mbox apcs_glb 14) | patch 0005 adds the `ipa` out/in entries |
-| apps_smmu | `sm6125.dtsi` iommu@c600000 | patch 0005 uses streams 0x1520/0x1522 |
+| IPA v4.2 driver | `drivers/net/ipa/data/ipa_data-v4.2.c` | used via the `qcom,sc7180-ipa` fallback compatible; no driver patch |
+| IPA clock | `RPM_SMD_IPA_CLK` | in `sm6125_clks[]` |
+| IPA firmware | `ipa_fws.mdt` + `.b00..b04` from the stock `vendor` partition (`firmware/`) | install to `/lib/firmware/qcom/sm6125/xiaomi/laurel/`. `mlipay.*` is the Xiaomi Pay trustlet, **not** IPA |
+| IPA memory | laurel DTS `ipa_fw_mem` @0x57500000 (64K), `ipa_gsi_mem` @0x57510000 | the board DTS already overrides the dtsi values |
+| SMP2P | `smp2p-mpss` from patch 0003 | 0005 adds the `ipa` out/in entries |
 
-## Patches added (in `patches/` and the kernel package overlay)
+## Patch 0005
 
-- **0005-arm64-dts-qcom-sm6125-add-ipa.patch** — adds `smp2p_ipa_1_out/in` under
-  `smp2p-mpss` and the `ipa@1e00000` node (compatible `qcom,sm6125-ipa`, reg
-  `ipa-reg`/`gsi`, interrupts 311/432 + smp2p in 0/1, `clocks = <&rpmcc RPM_SMD_IPA_CLK>`,
-  smem-states, `memory-region = <&ipa_fw_mem>`,
-  `firmware-name = "qcom/sm6125/xiaomi/laurel/mlipay.mdt"`), and enables `&ipa` in the
-  board DTS.
-- **0006-net-ipa-add-sm6125-support.patch** — adds the `qcom,sm6125-ipa` match to
-  `ipa_main.c` (→ `ipa_data_v4_2`) and makes interconnects optional in `ipa_power.c`
-  (SM6125 has no interconnect providers; `of_icc_bulk_get()` would fail probe).
-
-Note: the DT uses 2 reg entries (`ipa-reg`, `gsi`) matching downstream. The mainline
-binding (`Documentation/devicetree/bindings/net/qcom,ipa.yaml`) requires 3
-(`ipa-reg`, `ipa-shared`, `gsi`); a binding variant for sm6125 is still needed for
-`dtbs_check`/upstream. The driver only reads `ipa-reg` and `gsi`.
+- `smp2p_ipa_1_out/in` (`qcom,entry-name = "ipa"`) under `smp2p-mpss`.
+- `ipa@5840000`: compatible `"qcom,sm6125-ipa", "qcom,sc7180-ipa"`; reg `ipa-reg`
+  `0x5840000/0x7000`, `ipa-shared` `0x5847000/0x2000`, `gsi` `0x5804000/0x2c000` (the
+  driver needs all three; without `ipa-shared` probe fails); SPI 257/259 + smp2p 0/1;
+  SIDs `0xe0`, `0xe2`; `sram = <&ipa_modem_tables>`.
+- `ipa_modem_tables: sram@c123000` (0x2000), a bare node for the downstream
+  `additional-mapping`. Without `sram` the driver would map SC7180's IMEM address.
+- Board: `qcom,gsi-loader = "self"`, `memory-region = <&ipa_fw_mem>`,
+  `firmware-name = "qcom/sm6125/xiaomi/laurel/ipa_fws.mdt"`.
+- No `interconnects`: the property is optional at runtime, and SM6125 has no providers.
 
 ## Build environment
 
@@ -136,10 +131,9 @@ panel. `fastboot getvar slot-retry-count:b` decreases by one per attempted boot.
 
 ## Next steps
 
-1. Install the r7 package on the phone (`apk add` + `mkinitfs`) so kernel, initramfs and
-   rootfs modules come from the same build, then write `/boot/boot.img` to `boot_b`.
-2. Boot with the IPA DTB (patch 0005), `modprobe ipa`, check `dmesg` for
-   "IPA driver initialized" and expect `rmnet*` netdevs.
-3. Then remove the dummy `wwan0` workaround and let ModemManager use the real net port.
-4. Polish for upstream: 3-entry reg variant or binding change, `qcom,gsi-loader`,
-   interconnect description, and DTS patch cleanup.
+1. Build r8 (0005 only; 0006 dropped), install the `ipa_fws` files.
+2. First boot with `blacklist ipa` so a probe crash cannot take Wi-Fi with it. Over USB:
+   stop ModemManager and the mpss remoteproc, `modprobe ipa`, expect "IPA driver
+   initialized", start mpss, expect `rmnet_ipa0`, then
+   `mmcli -m any --simple-connect="apn=gint.b-online.gr"`.
+3. If it works: `softdep qcom_q6v5_pas pre: ipa`, drop the blacklist and the dummy `wwan0`.
