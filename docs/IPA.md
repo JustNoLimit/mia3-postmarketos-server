@@ -1,6 +1,6 @@
 # Mobile data (IPA) bring-up on SM6125
 
-Status: **in progress**: the custom kernel boots (r7, see below); the corrected IPA node (r8) is not tested yet. The modem control plane works (see
+Status: **IPA works (r8)**: the driver probes, loads `ipa_fws`, and the modem boots against it (`rmnet_ipa0`, no more `IPA Assert` modem crash). Data calls still fail with `cm no-service` (see Next steps). The modem control plane works (see
 [MODEM.md](MODEM.md)); mobile data needs the IPA data path, which the mainline SM6125
 device tree does not describe. This document records everything learned so far.
 
@@ -129,11 +129,25 @@ Debug aid: replacing `quiet splash` in the header cmdline with
 `console=tty0 loglevel=7 fbcon=nodefer ignore_loglevel` prints the kernel log on the
 panel. `fastboot getvar slot-retry-count:b` decreases by one per attempted boot.
 
+## Results (2026-12-13, r8)
+
+- With the modem never started, `modprobe ipa` gives `IPA driver initialized` and
+  `IPA driver setup completed successfully`. Starting the modem afterwards gives
+  `received modem starting/running event`, `rmnet_ipa0`, and ModemManager picks up the
+  qcom-soc modem; `simple-connect` creates `qmapmux0.0` (mux 1).
+- **Do not stop a running modem** (`echo stop > .../remoteproc0/state`). On this phone it
+  breaks RPM (`l10: failed to set load: -ETIMEDOUT`), crashes ADSP/CDSP and hard-locks a
+  CPU. Both early "IPA hangs" were this, not the IPA driver (found via ramoops:
+  `/var/lib/systemd/pstore/console-ramoops-0`, which survives a warm reset but not a
+  long-press power-off).
+- Boot order is set with `/etc/modprobe.d/ipa.conf`: `softdep qcom_q6v5_pas pre: ipa`.
+  The dummy `wwan0` is only created when `rmnet_ipa0` is missing.
+- Pitfall: blacklisting `qcom_q6v5_pas` together with `kernel.*lockup_panic=1` caused a
+  boot loop; recovered with a boot.img whose cmdline has `nowatchdog`.
+
 ## Next steps
 
-1. Build r8 (0005 only; 0006 dropped), install the `ipa_fws` files.
-2. First boot with `blacklist ipa` so a probe crash cannot take Wi-Fi with it. Over USB:
-   stop ModemManager and the mpss remoteproc, `modprobe ipa`, expect "IPA driver
-   initialized", start mpss, expect `rmnet_ipa0`, then
-   `mmcli -m any --simple-connect="apn=gint.b-online.gr"`.
-3. If it works: `softdep qcom_q6v5_pas pre: ipa`, drop the blacklist and the dummy `wwan0`.
+1. Data call: `[cm] no-service` (call end reason 3,2001) while NAS reports LTE PS
+   available and attached. Likely the default data subscription on this dual-SIM modem
+   (SIM is in physical slot 2). Needs a QMI DSD/NAS dual-standby "default data
+   subscription" request, which `qmicli` does not expose.
