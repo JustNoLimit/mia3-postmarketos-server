@@ -1,6 +1,6 @@
 # Mobile data (IPA) bring-up on SM6125
 
-Status: **IPA works (r8)**: the driver probes, loads `ipa_fws`, and the modem boots against it (`rmnet_ipa0`, no more `IPA Assert` modem crash). Data calls still fail with `cm no-service` (see Next steps). The modem control plane works (see
+Status: **IPA and mobile data work** (r8/r9; see "Mobile data works" below). The modem control plane works (see
 [MODEM.md](MODEM.md)); mobile data needs the IPA data path, which the mainline SM6125
 device tree does not describe. This document records everything learned so far.
 
@@ -145,9 +145,37 @@ panel. `fastboot getvar slot-retry-count:b` decreases by one per attempted boot.
 - Pitfall: blacklisting `qcom_q6v5_pas` together with `kernel.*lockup_panic=1` caused a
   boot loop; recovered with a boot.img whose cmdline has `nowatchdog`.
 
+## Mobile data works (2026-12-13)
+
+Cause of `cm no-service`: the modem boots with the **default data subscription (DDS) =
+secondary**, but the SIM is on the primary subscription. Stock Android fixes this through
+qcril, which sends QMI **DSD** (service 42) `SWITCH_DDS` (`0x4E`, TLV `0x01` = 1 for
+primary) before data calls; `GET_CURRENT_DDS` is `0x4F`. libqmi/qmicli/ModemManager have
+neither, so `deploy/modem/mia3-dds.py` sends the raw message over an `AF_QIPCRTR` socket
+(`mia3-dds.service`, runs once the DSD service shows up in `qrtr-lookup`). The message IDs
+come from the Qualcomm `data_system_determination_v01.h` and the strings of the stock
+`libril-qc-hal-qmi.so` (read from the untouched `vendor_a`). The DDS is not persistent,
+so the service runs on every boot. WDS Bind Subscription is **not** needed.
+
+After that ModemManager connects by itself; a NetworkManager GSM profile with
+`ipv4.route-metric 700` keeps Wi-Fi (600) as the default route:
+
+    nmcli con add type gsm ifname '*' con-name nova-data gsm.apn <apn> \
+        connection.autoconnect yes ipv4.route-metric 700 ipv6.method ignore
+
+Check with `ping -I qmapmux0.0 1.1.1.1`.
+
+## CPU1 lockup and auto-reboot
+
+CPU1 intermittently stops answering IPIs (`hard LOCKUP on cpu 1`); the next all-CPU IPI
+then hangs, e.g. `systemctl daemon-reload` (PID 1 → bpf JIT → `kick_all_cpus_sync`), and
+SSH dies while ping still works. The 30 s APSS watchdog only logs `pretimeout`, it never
+resets this SoC. `deploy/system/90-autoreboot.conf` turns lockups and RCU stalls into a
+panic and a warm reboot (verified). Avoid `daemon-reload`/`systemctl enable` on the phone;
+link units into `multi-user.target.wants` by hand. Root cause of the CPU1 lock is open.
+
 ## Next steps
 
-1. Data call: `[cm] no-service` (call end reason 3,2001) while NAS reports LTE PS
-   available and attached. Likely the default data subscription on this dual-SIM modem
-   (SIM is in physical slot 2). Needs a QMI DSD/NAS dual-standby "default data
-   subscription" request, which `qmicli` does not expose.
+1. Find why CPU1 locks (ramoops console shows only the tail; a larger console size
+   would keep the first lockup).
+2. ADSP fatal-error crash at boot (recovers).
