@@ -3,7 +3,7 @@ maintainer="Barnabas Czeman <barnabas.czeman@postmarketos.org>"
 _flavor="nura-qcom-sm61x5"
 pkgname=linux-$_flavor
 pkgver=7.2.3
-pkgrel=10
+pkgrel=11
 pkgdesc="Close to mainline linux kernel for Qualcomm Snapdragon SM61x5"
 arch="aarch64"
 _carch="arm64"
@@ -39,7 +39,6 @@ source="
 	0003-arm64-dts-qcom-sm6125-enable-mpss-for-wifi.patch
 	0004-ath-force-gr-regdomain.patch
 	0005-arm64-dts-qcom-sm6125-add-ipa.patch
-	0006-arm64-dts-qcom-sm6125-add-watchdog.patch
 	config-$_flavor.aarch64
 "
 builddir="$srcdir/linux"
@@ -81,6 +80,5 @@ sha512sums="
 8f9f079759572c0ad5d3ef752cf0f9876e4581bf3aa54318d3b0ab519bae18877791dd26973baad6d86a60e57c659e030566e676d4a25800524e7c15103e869f  0003-arm64-dts-qcom-sm6125-enable-mpss-for-wifi.patch
 64dcacd8c56962527c5d6f0076b91cd2a20928afbb13b9b7b87f5a7a9561b289140db2f4131ad7dc6e20ecae3c976639298361b2a68c1c8f0860f22ba9ed669d  0004-ath-force-gr-regdomain.patch
 9152e28186dda048a9b54cec5ae56d59ab3fd68792b0a2999f261123202f2171710e52cb8fb19e9a72f7a22c3e16925d3c99dee364e4b4d9b6b5312b2d53bbc6  0005-arm64-dts-qcom-sm6125-add-ipa.patch
-88f0dda43ab43716842cc1b9b5d25dae491e0a6dd80158fbf7d2a54acba59a865b47ff31bf96ea3a95e0adfd9e390f40bbd03e36a9134853467f66a9b8d9143f  0006-arm64-dts-qcom-sm6125-add-watchdog.patch
-d2bf1379999db1bb2b706695c53dc6939147d220512ca333277e6813683abd1865828c43fb5be630276c6a3fc7cfdf53b045e2131627a74bf9b7d344e98e73be  config-nura-qcom-sm61x5.aarch64
+1dce9f109f815a396a544bb68843020ef6d22c9100069666196c396a3f095c873c1ae1386cb2132d0ecb09816bc293116cb0d86fcb0a1bbf0789c1344b7e9290  config-nura-qcom-sm61x5.aarch64
 "

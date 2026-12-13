@@ -165,17 +165,25 @@ After that ModemManager connects by itself; a NetworkManager GSM profile with
 
 Check with `ping -I qmapmux0.0 1.1.1.1`.
 
-## CPU1 lockup and auto-reboot
+## Lockups: the APSS watchdog (patch 0006, removed)
 
-CPU1 intermittently stops answering IPIs (`hard LOCKUP on cpu 1`); the next all-CPU IPI
-then hangs, e.g. `systemctl daemon-reload` (PID 1 → bpf JIT → `kick_all_cpus_sync`), and
-SSH dies while ping still works. The 30 s APSS watchdog only logs `pretimeout`, it never
-resets this SoC. `deploy/system/90-autoreboot.conf` turns lockups and RCU stalls into a
-panic and a warm reboot (verified). Avoid `daemon-reload`/`systemctl enable` on the phone;
-link units into `multi-user.target.wants` by hand. Root cause of the CPU1 lock is open.
+With the `watchdog@f017000` node (old patch 0006, r9/r10) and systemd holding
+`/dev/watchdog` (`RuntimeWatchdogSec=30s`), the phone crashed 3–10 minutes after every boot:
+`watchdog0: pretimeout event`, then `hard LOCKUP on cpu 1` (the buddy of CPU0, so
+the reported CPU number means nothing), PID 1 spinning in
+`kick_all_cpus_sync` (any all-CPU IPI, e.g. `daemon-reload`, a bpf load or an ssh login,
+then hangs) and `failed to stop secondary CPUs` even with pseudo-NMI: the CPU is not
+running Linux. The bite never resets this SoC. Not the cause: CPU1, BPF JIT, cpuidle,
+mobile data/DDS, openclaw (all tried). Blacklisting `qcom_wdt` stopped it: 41 min soak with
+`daemon-reload` every 15 s, same `boot_id`, no new pstore file. So the node was dropped
+(r11); the SoC has no usable hardware watchdog, and `deploy/system/90-autoreboot.conf`
+(lockup/RCU-stall -> panic -> warm reboot, A/B for repeat failures) is the recovery path.
+
+Test pitfalls that cost hours: sshd `PerSourcePenalties` (`crash:90`) refuses a second
+login from a client whose earlier session was killed by `timeout`, which looks like a
+hang. Judge crashes by `boot_id` and `/var/lib/systemd/pstore`, not by ssh. Exempt the
+management host: `PerSourcePenaltyExemptList <ip>` in `sshd_config.d`.
 
 ## Next steps
 
-1. Find why CPU1 locks (ramoops console shows only the tail; a larger console size
-   would keep the first lockup).
-2. ADSP fatal-error crash at boot (recovers).
+1. Why the APSS watchdog block hangs a CPU when enabled (likely TZ-owned registers).
