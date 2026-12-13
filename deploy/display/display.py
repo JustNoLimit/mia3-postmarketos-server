@@ -283,7 +283,7 @@ CANCEL_BTN = (130, 1130, 510, 1260)
 RESTART_BTN = (570, 1130, 950, 1260)
 BACK_BTN = (30, 30, 250, 130)
 WIFI_CARD = (30, 170, 1050, 690)        # Network page: Wi-Fi card opens the details page
-NET_ROWS = (('ssh', 'SSH'), ('tailscale', 'Tailscale'), ('usb', 'USB'), ('bluetooth', 'Bluetooth'), ('ir', 'IR remote'),
+NET_ROWS = (('mobile', 'Mobile data'), ('ssh', 'SSH'), ('tailscale', 'Tailscale'), ('usb', 'USB'), ('bluetooth', 'Bluetooth'), ('ir', 'IR remote'),
             ('web', 'Web dashboard'))
 IPCFG_BTN = (30, 1070, 1050, 1190)      # Wi-Fi details: IP & DNS settings
 SAVED_BTN = (30, 1210, 1050, 1330)      # Wi-Fi details: saved networks (forget)
@@ -436,6 +436,19 @@ def sh(*cmd, timeout=30, stdin=None):
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, str(exc)[:80]
     return r.returncode == 0, (r.stdout + r.stderr).strip()
+
+
+MOBILE = 'nova-data'   # NetworkManager gsm profile (deploy/modem); present while the modem has a data bearer
+
+
+def mobile_up():
+    return os.path.exists('/sys/class/net/qmapmux0.0')
+
+
+def mobile_set(on):
+    nmcli('con', 'modify', 'id', MOBILE, 'connection.autoconnect', 'yes' if on else 'no')   # survives reboot
+    ok, msg = nmcli('--wait', '30', 'con', 'up' if on else 'down', 'id', MOBILE)
+    return ok, f"Mobile data {'on' if on else 'off'}" if ok else (msg.splitlines() or ['failed'])[-1][:80]
 
 
 def svc(unit, on):
@@ -1510,6 +1523,8 @@ class Ui:
             elif self.page == 3 and NET_TOP <= y < NET_TOP + len(NET_ROWS) * NET_ROW:
                 key = NET_ROWS[int((y - NET_TOP) // NET_ROW)][0]
                 up = ((data.get('services') or {}).get(key) or {}).get('up')
+                if key == 'mobile':
+                    return [('wifi', mobile_set, not mobile_up())]
                 if key == 'tailscale':
                     if up:
                         self.confirm = ('ts_off', None, 'Tailscale', now + CONFIRM_S)
@@ -2083,6 +2098,9 @@ def page_network(data, stale):
             state, up = dict((k, t) for k, t, _ in USB_MODES).get(m, state), m != 'charge'
         elif key == 'bluetooth':
             state = 'On' if up else 'Off' if up is False else state
+        elif key == 'mobile':
+            up = mobile_up()
+            state = 'On' if up else 'Off'
         elif key == 'ir':
             up = Path(IR).exists()
             state = 'Ready' if up else 'Missing'
@@ -2090,7 +2108,7 @@ def page_network(data, stale):
             up = web_up()
             state = 'On' if up else 'Off' if up is False else state
         color = GREEN if up is True else AMBER if up is False else MUTED
-        glyph = {'ssh': '\U000F08C0', 'tailscale': '\U000F0582', 'usb': '\U000F0553',
+        glyph = {'mobile': '\U000F08BE', 'ssh': '\U000F08C0', 'tailscale': '\U000F0582', 'usb': '\U000F0553',
                  'bluetooth': '\U000F00AF', 'ir': '\U000F0454', 'web': '\U000F059F'}[key]
         text(85, y + 67, glyph, 48, color, anchor='mm', icon=True)
         text(140, y + 35, label, 52, bold=True, max_width=700)
@@ -2739,15 +2757,16 @@ def selftest():
     ui = Ui()
     ui.page = 3
     ui.render(ndata, False, 0)
-    ui.on_gesture(('tap', 500, NET_TOP + NET_ROW + 5), ndata, 0)            # Tailscale up: confirm first
+    assert ui.on_gesture(('tap', 500, NET_TOP + 5), ndata, -1)[0][:2] == ('wifi', mobile_set)   # Mobile data row toggles directly
+    ui.on_gesture(('tap', 500, NET_TOP + 2 * NET_ROW + 5), ndata, 0)            # Tailscale up: confirm first
     assert ui.confirm[0] == 'ts_off'
     assert ui.on_gesture(('tap', 760, 1200), ndata, 1) == [('act', 'ts_off', None)]
-    assert ui.on_gesture(('tap', 500, NET_TOP + 5 * NET_ROW + 5), ndata, 0) == [] and ui.sub == {'kind': 'web'}
+    assert ui.on_gesture(('tap', 500, NET_TOP + 6 * NET_ROW + 5), ndata, 0) == [] and ui.sub == {'kind': 'web'}
     assert ui.on_gesture(('tap', 500, WEB_BTNS[1][1][1] + 5), ndata, 0)[0][:3] == ('wifi', web_set, 'usb')
     ui.render(ndata, False, 0)
     ui.sub = None
-    assert ui.on_gesture(('tap', 500, NET_TOP + NET_ROW + 5), {}, 2) == [('wifi', svc, 'tailscaled', True)]
-    ui.on_gesture(('tap', 500, NET_TOP + 5), ndata, 3)
+    assert ui.on_gesture(('tap', 500, NET_TOP + 2 * NET_ROW + 5), {}, 2) == [('wifi', svc, 'tailscaled', True)]
+    ui.on_gesture(('tap', 500, NET_TOP + NET_ROW + 5), ndata, 3)
     assert ui.sub['kind'] == 'ssh'
     ui.render(ndata, False, 3)
     ui.on_gesture(('tap', 800, 240), ndata, 3)
@@ -2779,11 +2798,11 @@ def selftest():
     assert not ssh['edit'] and ssh['user'] == user and ssh['pw'] == ''  # changed only after job success
     ui.on_gesture(('tap', 100, 80), ndata, 6)
     assert ui.sub is None
-    ui.on_gesture(('tap', 500, NET_TOP + 2 * NET_ROW + 5), ndata, 6)
+    ui.on_gesture(('tap', 500, NET_TOP + 3 * NET_ROW + 5), ndata, 6)
     assert ui.sub == {'kind': 'usb'}
     ui.render(ndata, False, 6)
     ui.sub = None
-    assert ui.on_gesture(('tap', 500, NET_TOP + 3 * NET_ROW + 5), ndata, 7) == [('wifi', bt_scan)]
+    assert ui.on_gesture(('tap', 500, NET_TOP + 4 * NET_ROW + 5), ndata, 7) == [('wifi', bt_scan)]
     devs = parse_bt('Device AA:BB:CC:DD:EE:01 Speaker\nDevice 11:22:33:44:55:66 11-22-33-44-55-66\n'
                     'Device AA:BB:CC:DD:EE:02 Keyboard', 'Device AA:BB:CC:DD:EE:02 Keyboard', '')
     assert [d['name'] for d in devs] == ['Keyboard', 'Speaker', '11-22-33-44-55-66'] and not devs[2]['named']
@@ -2799,7 +2818,7 @@ def selftest():
     ui.render(ndata, False, 8)
     assert ui.on_gesture(('tap', 500, 1400), ndata, 8) == [('wifi', bt_rename, 'mia3')] and not ui.sub['edit']
     ui.sub = None
-    ui.on_gesture(('tap', 500, NET_TOP + 4 * NET_ROW + 5), ndata, 9)
+    ui.on_gesture(('tap', 500, NET_TOP + 5 * NET_ROW + 5), ndata, 9)
     assert ui.sub == {'kind': 'ir', 'brand': 0}
     ui.render(ndata, False, 9)
     assert ui.on_gesture(('tap', 200, 400), ndata, 9) == [('wifi', ir_send, 'nec', 0x0408, 'LG Power')]
