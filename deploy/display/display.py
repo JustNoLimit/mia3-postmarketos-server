@@ -341,6 +341,9 @@ GADGET = Path('/sys/kernel/config/usb_gadget/g1')
 RESCAN_BTN = (780, 30, 1050, 130)
 CONNECT_BTN = (30, 1330, 1050, 1480)
 WIFI_TOP, WIFI_ROW = 170, 150
+MOB_TOGGLE, MOB_SMS, MOB_CALLS, MOB_NEW = (30, 640, 1050, 760), (30, 800, 1050, 920), (30, 940, 1050, 1060), (30, 1080, 1050, 1200)
+SMS_NUM, SMS_TXT = (30, 170, 1050, 310), (30, 330, 1050, 1000)
+SMS_ROW = 190
 KB_TOP, KEY_W, KEY_H = 1560, 108, 150
 KB_ROWS = {'abc': ('1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'),
            'ABC': ('1234567890', 'QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'),
@@ -449,6 +452,60 @@ def mobile_set(on):
     nmcli('con', 'modify', 'id', MOBILE, 'connection.autoconnect', 'yes' if on else 'no')   # survives reboot
     ok, msg = nmcli('--wait', '30', 'con', 'up' if on else 'down', 'id', MOBILE)
     return ok, f"Mobile data {'on' if on else 'off'}" if ok else (msg.splitlines() or ['failed'])[-1][:80]
+
+
+def mmj(*args):
+    """mmcli -J -> dict ({} when the modem or object is missing)."""
+    ok, out = sh('mmcli', *args, '-J', timeout=15)
+    try:
+        return json.loads(out) if ok else {}
+    except ValueError:
+        return {}
+
+
+def mm_ids(key, *args):
+    return sorted((int(x.rsplit('/', 1)[1]) for x in mmj('-m', 'any', *args).get(key) or []), reverse=True)
+
+
+def mobile_info():
+    m = mmj('-m', 'any').get('modem') or {}
+    g, g3 = m.get('generic') or {}, m.get('3gpp') or {}
+    num = [n for n in g.get('own-numbers') or [] if n and n != '--']
+    return {'state': g.get('state') or 'no modem', 'reason': g.get('state-failed-reason') or '',
+            'op': g3.get('operator-name') if g3.get('operator-name') != '--' else '', 'signal': (g.get('signal-quality') or {}).get('value') or '',
+            'tech': ', '.join(g.get('access-technologies') or []), 'num': num[0] if num else ''}
+
+
+def sms_list():
+    """Newest messages first: [{'num', 'text', 'ts', 'out'}]."""
+    out = []
+    for i in mm_ids('modem.messaging.sms', '--messaging-list-sms')[:12]:
+        m = mmj('-s', str(i)).get('sms') or {}
+        c, pr = m.get('content') or {}, m.get('properties') or {}
+        out.append({'num': c.get('number') or '?', 'text': c.get('text') or '', 'ts': pr.get('timestamp') or '',
+                    'out': pr.get('pdu-type') == 'submit'})
+    return sorted(out, key=lambda x: x['ts'], reverse=True)
+
+
+def call_list():
+    """Calls since boot (ModemManager keeps no history): [{'num', 'out', 'state'}], newest first."""
+    out = []
+    for i in mm_ids('modem.voice.call', '--voice-list-calls')[:12]:
+        c = (mmj('-o', str(i)).get('call') or {}).get('properties') or {}
+        out.append({'num': c.get('number') or 'unknown', 'out': c.get('direction') == 'outgoing', 'state': c.get('state') or ''})
+    return out
+
+
+def sms_send(num, txt):
+    if not re.fullmatch(r'\+?\d{3,20}', num):
+        return False, 'Number: digits only, + first for international'
+    q = txt.replace('\\', '\\\\').replace('"', '\\"')
+    ok, out = sh('mmcli', '-m', 'any', f'--messaging-create-sms=number={num},text="{q}"')
+    path = re.search(r'/SMS/(\d+)', out)
+    if not ok or not path:
+        return False, (out.splitlines() or ['failed'])[-1].replace('error: ', '')[:80]
+    ok, out = sh('mmcli', '-s', path.group(1), '--send', timeout=60)
+    return ok, 'Message sent' if ok else (out.splitlines() or ['failed'])[-1].replace('error: ', '')[:80]
 
 
 def svc(unit, on):
@@ -1104,6 +1161,86 @@ def page_wifiinfo(w, data):
     return image
 
 
+def page_mobile(w, data):
+    image = Image.new('RGB', IMG, BG)
+    d, text, card, bar = tools(image)
+    back_btn(text, card)
+    text(290, 48, 'Mobile data', 56, bold=True)
+    i, up = w.get('info'), mobile_up()
+    if i is None:
+        text(540, 400, 'Loading…', 48, MUTED, anchor='mm')
+    else:
+        rows = (('Modem', i['state'] + (f" ({i['reason']})" if i['reason'] else '')), ('Operator', i['op'] or '—'),
+                ('Signal', f"{i['signal']}%  {i['tech']}" if i['signal'] else '—'), ('Number', i['num'] or '—'))
+        card(30, 170, 1020, 440)
+        for n, (k, v) in enumerate(rows):
+            text(60, 196 + n * 84, k, 34, MUTED)
+            text(1020, 192 + n * 84, v, 38, anchor='ra', max_width=700)
+        text(60, 196 + 4 * 84, 'Data', 34, MUTED)
+        text(1020, 192 + 4 * 84, 'On' if up else 'Off', 38, GREEN if up else AMBER, bold=True, anchor='ra')
+    btn(text, card, MOB_TOGGLE, 'Turn off' if up else 'Turn on', AMBER if up else GREEN, 48)
+    btn(text, card, MOB_SMS, 'Messages', CYAN, 48)
+    btn(text, card, MOB_CALLS, 'Calls', CYAN, 48)
+    btn(text, card, MOB_NEW, 'New message', CYAN, 48)
+    return image
+
+
+def page_sms(w, data):
+    image = Image.new('RGB', IMG, BG)
+    d, text, card, bar = tools(image)
+    back_btn(text, card)
+    text(290, 48, 'Messages', 56, bold=True)
+    items = w['devs']
+    if items is None:
+        text(540, 600, 'Loading…', 48, MUTED, anchor='mm')
+    elif not items:
+        text(540, 600, 'No messages', 48, MUTED, anchor='mm')
+    for n, m in enumerate((items or [])[:(TAB_Y - WIFI_TOP) // SMS_ROW]):
+        y = WIFI_TOP + n * SMS_ROW
+        card(30, y, 1020, SMS_ROW - 15, outline=CYAN if m['out'] else LINE)
+        text(60, y + 15, ('To ' if m['out'] else '') + m['num'], 34, CYAN if m['out'] else TEXT, bold=True, max_width=600)
+        text(1020, y + 18, m['ts'][5:16].replace('T', ' '), 28, MUTED, anchor='ra')
+        t = m['text'].replace('\n', ' ')
+        text(60, y + 65, t[:38], 32, max_width=960)
+        text(60, y + 110, t[38:76] + ('…' if len(t) > 76 else ''), 32, max_width=960)
+    return image
+
+
+def page_calls(w, data):
+    image = Image.new('RGB', IMG, BG)
+    d, text, card, bar = tools(image)
+    back_btn(text, card)
+    text(290, 48, 'Calls', 56, bold=True)
+    items = w['devs']
+    if items is None:
+        text(540, 600, 'Loading…', 48, MUTED, anchor='mm')
+    elif not items:
+        text(540, 600, 'No calls since boot', 48, MUTED, anchor='mm')
+    for n, c in enumerate((items or [])[:(TAB_Y - WIFI_TOP) // WIFI_ROW]):
+        y = WIFI_TOP + n * WIFI_ROW
+        ring = c['state'].startswith('ringing')
+        card(30, y, 1020, WIFI_ROW - 15, outline=GREEN if ring else LINE)
+        text(60, y + 25, c['num'], 44, bold=True, max_width=600)
+        text(60, y + 85, 'Outgoing' if c['out'] else 'Incoming', 30, MUTED)
+        text(1020, y + 50, c['state'], 34, GREEN if ring else MUTED, anchor='ra')
+    return image
+
+
+def page_compose(w, data):
+    image = Image.new('RGB', IMG, BG)
+    d, text, card, bar = tools(image)
+    back_btn(text, card)
+    text(290, 48, 'New message', 56, bold=True)
+    field(text, card, SMS_NUM, 'To', w['num'] or '+30…', w['field'] == 'num', TEXT if w['num'] else MUTED)
+    card(*SMS_TXT[:2], SMS_TXT[2] - SMS_TXT[0], SMS_TXT[3] - SMS_TXT[1], outline=CYAN if w['field'] == 'txt' else LINE)
+    t = w['txt'] or 'Message'
+    for n in range(0, min(len(t), 30 * 12), 30):
+        text(60, SMS_TXT[1] + 20 + n // 30 * 52, t[n:n + 30], 40, TEXT if w['txt'] else MUTED)
+    btn(text, card, CONNECT_BTN, 'Send', GREEN if w['num'] and w['txt'] else MUTED, 56)
+    draw_kb(d, text, w)
+    return image
+
+
 def page_saved(w, data):
     image = Image.new('RGB', IMG, BG)
     d, text, card, bar = tools(image)
@@ -1524,7 +1661,8 @@ class Ui:
                 key = NET_ROWS[int((y - NET_TOP) // NET_ROW)][0]
                 up = ((data.get('services') or {}).get(key) or {}).get('up')
                 if key == 'mobile':
-                    return [('wifi', mobile_set, not mobile_up())]
+                    self.sub = {'kind': 'mobile', 'info': None}
+                    return [('wifi', mobile_info)]
                 if key == 'tailscale':
                     if up:
                         self.confirm = ('ts_off', None, 'Tailscale', now + CONFIRM_S)
@@ -1707,6 +1845,9 @@ class Ui:
             elif w['kind'] == 'saved':                       # a forgotten network can change the details
                 self.sub = {'kind': 'wifi', 'info': None}
                 return [('wifi', wifi_info)]
+            elif w['kind'] in ('sms', 'calls', 'compose'):
+                self.sub = {'kind': 'mobile', 'info': None}
+                return [('wifi', mobile_info)]
             elif w['kind'] == 'files' and (w.get('edit') or w.get('dele')):
                 w.update(edit=False, dele=False)
             elif w['kind'] == 'files' and w['view']:
@@ -1810,6 +1951,28 @@ class Ui:
                 if hit(box, x, y) and m != usb_mode():
                     self.toast = ('Switching USB mode…', float('inf'))
                     return [('wifi', usb_set, m)]
+        elif w['kind'] == 'mobile':
+            if hit(MOB_TOGGLE, x, y):
+                return [('wifi', mobile_set, not mobile_up())]
+            if hit(MOB_SMS, x, y):
+                self.sub = {'kind': 'sms', 'devs': None}
+                return [('wifi', sms_list)]
+            if hit(MOB_CALLS, x, y):
+                self.sub = {'kind': 'calls', 'devs': None}
+                return [('wifi', call_list)]
+            if hit(MOB_NEW, x, y):
+                self.sub = {'kind': 'compose', 'num': '', 'txt': '', 'field': 'num', 'mode': 'sym', 'show': True}
+        elif w['kind'] == 'compose':
+            if hit(SMS_NUM, x, y) or hit(SMS_TXT, x, y):
+                w['field'] = 'num' if hit(SMS_NUM, x, y) else 'txt'
+                w['mode'] = 'sym' if w['field'] == 'num' else 'abc'
+            elif hit(CONNECT_BTN, x, y):
+                if w['num'] and w['txt']:
+                    num, txt, w['txt'] = w['num'], w['txt'], ''
+                    self.toast = ('Sending…', float('inf'))
+                    return [('wifi', sms_send, num, txt)]
+            else:
+                kb_type(w, next((k for k, box in kb_keys(w['mode']) if hit(box, x, y)), None), w['field'])
         elif w['kind'] == 'wifi':
             i = w['info']
             if hit(CHANGE_BTN, x, y):
@@ -1884,7 +2047,8 @@ class Ui:
         elif self.sub is not None:
             image = {'ssh': page_ssh, 'usb': page_usb, 'web': page_web, 'thermal': page_thermal, 'thermals': page_thermals,
                      'audio': page_perf, 'perf': page_perf, 'bt': page_bt, 'wifi': page_wifiinfo, 'ipcfg': page_ipcfg,
-                     'ir': page_ir, 'saved': page_saved, 'files': page_files}[self.sub['kind']](self.sub, data)
+                     'ir': page_ir, 'saved': page_saved, 'mobile': page_mobile, 'sms': page_sms,
+                     'calls': page_calls, 'compose': page_compose, 'files': page_files}[self.sub['kind']](self.sub, data)
         elif self.detail:
             image = page_detail(self.detail, self.info, data)
         elif self.pdetail:
@@ -2757,7 +2921,28 @@ def selftest():
     ui = Ui()
     ui.page = 3
     ui.render(ndata, False, 0)
-    assert ui.on_gesture(('tap', 500, NET_TOP + 5), ndata, -1)[0][:2] == ('wifi', mobile_set)   # Mobile data row toggles directly
+    assert ui.on_gesture(('tap', 500, NET_TOP + 5), ndata, -1) == [('wifi', mobile_info)] and ui.sub['kind'] == 'mobile'
+    ui.render(ndata, False, 0)
+    ui.sub['info'] = {'state': 'connected', 'reason': '', 'op': 'X', 'signal': '70', 'tech': 'lte', 'num': ''}
+    ui.render(ndata, False, 0)
+    assert ui.on_gesture(('tap', 500, MOB_SMS[1] + 5), ndata, 0) == [('wifi', sms_list)]
+    ui.sub['devs'] = [{'num': '+301', 'text': 'hi ' * 30, 'ts': '2026-12-14T10:00:00+02:00', 'out': False}]
+    ui.render(ndata, False, 0)
+    assert ui.on_gesture(('tap', 100, 80), ndata, 0) == [('wifi', mobile_info)]
+    assert ui.on_gesture(('tap', 500, MOB_CALLS[1] + 5), ndata, 0) == [('wifi', call_list)]
+    ui.sub['devs'] = [{'num': '+301', 'out': False, 'state': 'ringing-in'}]
+    ui.render(ndata, False, 0)
+    ui.on_gesture(('tap', 100, 80), ndata, 0)
+    ui.on_gesture(('tap', 500, MOB_NEW[1] + 5), ndata, 0)
+    for k in '+30':
+        ui.on_gesture(('tap', *next(((b[0] + b[2]) // 2, (b[1] + b[3]) // 2) for c, b in kb_keys('sym') if c == k)), ndata, 0)
+    ui.on_gesture(('tap', 500, SMS_TXT[1] + 5), ndata, 0)
+    ui.on_gesture(('tap', *next(((b[0] + b[2]) // 2, (b[1] + b[3]) // 2) for c, b in kb_keys('abc') if c == 'q')), ndata, 0)
+    assert ui.sub['num'] == '+30' and ui.sub['txt'] == 'q'
+    ui.render(ndata, False, 0)
+    assert ui.on_gesture(('tap', 500, CONNECT_BTN[1] + 5), ndata, 0) == [('wifi', sms_send, '+30', 'q')]
+    assert sms_send('abc', 'x')[0] is False
+    ui.sub = None
     ui.on_gesture(('tap', 500, NET_TOP + 2 * NET_ROW + 5), ndata, 0)            # Tailscale up: confirm first
     assert ui.confirm[0] == 'ts_off'
     assert ui.on_gesture(('tap', 760, 1200), ndata, 1) == [('act', 'ts_off', None)]
@@ -3714,7 +3899,7 @@ def main():
                     elif ui.sub is not None:
                         ui.sub['devs'] = res
                 elif isinstance(res, dict):
-                    if ui.sub is not None and ui.sub['kind'] == 'wifi':
+                    if ui.sub is not None and ui.sub['kind'] in ('wifi', 'mobile'):
                         ui.sub['info'] = res
                 else:
                     logging.info('Job result: %s', res[1])
