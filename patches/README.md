@@ -11,7 +11,8 @@ They should be rebased on every kernel bump and eventually sent upstream where g
 4. **ath regdomain** — force the GR regdomain (5 GHz; see 5GHZ.md).
 5. **IPA**: `ipa@5840000` (IPA v4.2, falls back to `qcom,sc7180-ipa`, so no driver
    patch), `ipa` SMP2P entries and the IMEM modem-tables slice. See
-   [docs/IPA.md](../docs/IPA.md). **Work in progress**, not tested on hardware yet.
+   [docs/IPA.md](../docs/IPA.md). Works on r8 (modem boots against it).
+6. **Watchdog**: APSS watchdog `watchdog@f017000` (same block and values as SM6115 and the stock DT), so `qcom_wdt` gives `/dev/watchdog`.
 
 ## `k7.dtb` is not a source file
 
@@ -64,10 +65,11 @@ series
 0003-arm64-dts-qcom-sm6125-enable-mpss-for-wifi.patch
 0004-ath-force-gr-regdomain.patch
 0005-arm64-dts-qcom-sm6125-add-ipa.patch
+0006-arm64-dts-qcom-sm6125-add-watchdog.patch
 ```
 
 `0001`–`0003` are vendored unmodified from `philipplinux/mia3-postmarketos` commit
-`d8ccf17` (`pmaports/linux-nura-qcom-sm61x5/`). `0004` and `0005` are original to this fork.
+`d8ccf17` (`pmaports/linux-nura-qcom-sm61x5/`). `0004`–`0006` are original to this fork.
 
 ## Applying
 
